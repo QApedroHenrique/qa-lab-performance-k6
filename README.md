@@ -14,6 +14,7 @@ medir e auditoria do dinheiro no banco depois da carga.**
 [**👋 Apresentação**](#-apresentação-sem-termos-técnicos) ·
 [**📊 Último relatório**](https://QApedroHenrique.github.io/qa-lab-performance-k6/) ·
 [**📋 Plano**](docs/plano-de-performance.md) ·
+[**📈 Resultados**](docs/relatorio-de-resultados.md) ·
 [**▶️ Como rodar**](#️-como-rodar)
 
 </div>
@@ -53,6 +54,31 @@ Tudo roda sozinho a cada alteração no GitHub, e o resultado vira uma
 
 ---
 
+## 📊 Resultados
+
+Da [execução de 2026-11-28](https://github.com/QApedroHenrique/qa-lab-performance-k6/actions/runs/46167996201),
+analisada no [relatório de resultados](docs/relatorio-de-resultados.md):
+
+| | |
+|---|---|
+| **Carga esperada (50 op/s)** | ✅ Leitura p95 **2,3 ms** (meta 200) · escrita p95 **5,5 ms** (meta 400) · 0 erro |
+| **Capacidade dentro do SLO** | **1.200 op/s**, 24× a carga esperada; satura entre 1.200 e 1.600 op/s |
+| **Gargalo** | CPU da API: o processo Node trava em ~100% de um núcleo, com o Postgres ainda folgado |
+| **Pico de 8×** | Absorvido, e a API volta ao normal (1,05×) |
+| **Idempotência** | 2.000 cópias simultâneas de 200 pedidos → **0 duplicada** |
+| **Dinheiro** | ~100 mil transferências, **8 regras SQL, 0 violação**, inclusive com a API saturada |
+
+**O que o teste encontrou** (não são bugs: são riscos de operação, com recomendação no relatório):
+- Saturada, a API **nunca recusa**: a fila cresce, a latência vai a ~6 s e a memória sobe de ~170 para 409 MB.
+- As chaves de idempotência **nunca expiram**: ~550 bytes por transferência, para sempre.
+- Quando todos usam a mesma conta, o **p99 triplica**. É o custo do lock que garante o saldo certo.
+
+**Das 5 hipóteses registradas antes de medir:** 3 confirmadas, 1 parcial e 1 aguardando o teste de resistência semanal.
+Na primeira execução, a escada parou em 800 op/s e ficou toda verde: o teste passou, mas não achou o limite.
+A escada foi estendida (o SLO não mudou), e é isso que mostra a [seção 6 do relatório](docs/relatorio-de-resultados.md#6-o-que-a-primeira-execução-ensinou).
+
+---
+
 ## 🧪 O que cada teste responde
 
 | Teste | Pergunta | Perfil |
@@ -88,6 +114,7 @@ Tudo roda sozinho a cada alteração no GitHub, e o resultado vira uma
 | Documento | Conteúdo |
 |---|---|
 | [Plano de performance](docs/plano-de-performance.md) | Objetivo, arquitetura relevante, hipóteses, SLOs, modelo de carga, tipos de teste, oráculos, critérios |
+| [Relatório de resultados](docs/relatorio-de-resultados.md) | Análise da execução: capacidade, gargalo, hipóteses confirmadas ou não, achados e recomendações |
 | [Último relatório (Pages)](https://QApedroHenrique.github.io/qa-lab-performance-k6/) | Resultado da execução mais recente, com o painel do k6 de cada teste |
 
 ---
