@@ -59,10 +59,10 @@ Tudo roda sozinho a cada alteração no GitHub, e o resultado vira uma
 |---|---|---|
 | [Smoke](testes/smoke.js) | O script e a API funcionam de ponta a ponta? | 1 usuário |
 | [Carga](testes/carga.js) | Na carga esperada do pico, cumpre as metas? | 50 op/s por 3 min |
-| [Estresse](testes/estresse.js) | Qual é a capacidade? Como falha? | Degraus de 50 a 800 op/s |
+| [Estresse](testes/estresse.js) | Qual é a capacidade? Como falha? | Degraus de 100 a 2.400 op/s |
 | [Pico](testes/pico.js) | Aguenta 8× de repente? Volta ao normal? | 50 → 400 → 50 op/s |
 | [Resistência](testes/resistencia.js) | Piora com o tempo? | 50 op/s por 21 min |
-| [Contenção](testes/conta-quente.js) | Quanto custa todo mundo usar a mesma conta? Há deadlock? | 30 transferências/s em 3 formatos |
+| [Contenção](testes/conta-quente.js) | Quanto custa todo mundo usar a mesma conta? Há deadlock? | 200 transferências/s em 3 formatos |
 | [Idempotência](testes/idempotencia-concorrente.js) | 10 cópias simultâneas do mesmo pedido = 1 transferência? | 200 pedidos × 10 cópias |
 
 ---

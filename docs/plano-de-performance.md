@@ -92,9 +92,9 @@ relatório (o nome técnico disso é *coordinated omission*).
 | [Smoke](../testes/smoke.js) | O script e a API funcionam de ponta a ponta? | 1 usuário, 3 iterações | 100% dos checks, 0 erro | Todo push (bloqueia os demais) |
 | [Carga](../testes/carga.js) | A carga esperada cabe no SLO? | Subida de 30 s, 3 min a 50 op/s, descida | SLOs da seção 3 | Todo push |
 | [Idempotência sob concorrência](../testes/idempotencia-concorrente.js) | 10 cópias simultâneas do mesmo pedido criam 1 transferência? | 10 usuários × 20 pedidos × 10 cópias | 0 duplicada, 0 débito errado | Todo push |
-| [Contenção](../testes/conta-quente.js) | Quanto custa disputar a mesma conta? Há deadlock? | 30 transf./s em 3 fases de 1 min | 0 erro nas cruzadas | Todo push |
+| [Contenção](../testes/conta-quente.js) | Quanto custa disputar a mesma conta? Há deadlock? | 200 transf./s em 3 fases de 1 min | 0 erro nas cruzadas | Todo push |
 | [Pico](../testes/pico.js) | A API aguenta 8× de repente e volta ao normal? | 1 min a 50, 30 s a 400, 1 min a 50 | Informativo: compara antes × depois | Todo push |
-| [Estresse](../testes/estresse.js) | Qual a capacidade dentro do SLO? Como a API falha? | Degraus de 45 s: 50, 100, 200, 400, 800 op/s | Informativo: maior degrau no SLO | Todo push (por último) |
+| [Estresse](../testes/estresse.js) | Qual a capacidade dentro do SLO? Como a API falha? | Degraus de 45 s: 100, 200, 400, 800, 1.200, 1.600, 2.400 op/s | Informativo: maior degrau no SLO | Todo push (por último) |
 | [Resistência](../testes/resistencia.js) | A API piora com o tempo? | 50 op/s por 21 min, em 3 janelas | Informativo: janela final × inicial | Semanal e sob demanda |
 
 **Informativo** quer dizer que passar do SLO é o resultado esperado em algum momento (o objetivo é justamente

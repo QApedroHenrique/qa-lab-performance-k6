@@ -8,7 +8,7 @@ import { prepararContas } from '../lib/massa.js';
 import { gerarResumo } from '../lib/relatorio.js';
 import { ESTATISTICAS, metricasPorFase } from '../config/slos.js';
 
-const DEGRAUS = (__ENV.DEGRAUS || '50,100,200,400,800').split(',').map(Number); // operações/s
+const DEGRAUS = (__ENV.DEGRAUS || '100,200,400,800,1200,1600,2400').split(',').map(Number); // operações/s
 const DURACAO_S = Number(__ENV.DURACAO_DEGRAU_S || 45);
 const nomeDoDegrau = (taxa) => `degrau_${String(taxa).padStart(4, '0')}`;
 

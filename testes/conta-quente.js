@@ -13,7 +13,7 @@ import { prepararContas } from '../lib/massa.js';
 import { gerarResumo } from '../lib/relatorio.js';
 import { ESTATISTICAS, metricasPorFase } from '../config/slos.js';
 
-const TAXA = Number(__ENV.TAXA_TRANSFERENCIAS || 30); // transferências/s em cada fase
+const TAXA = Number(__ENV.TAXA_TRANSFERENCIAS || 200); // transferências/s em cada fase
 const DURACAO_S = Number(__ENV.DURACAO_FASE_S || 60);
 const FASES = ['distribuidas', 'conta_quente', 'cruzadas'];
 

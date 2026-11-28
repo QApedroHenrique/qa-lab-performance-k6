@@ -10,7 +10,7 @@ on:
         default: '50'
       degraus:
         description: 'Degraus do teste de estresse (operações por segundo, separados por vírgula)'
-        default: '50,100,200,400,800'
+        default: '100,200,400,800,1200,1600,2400'
       resistencia:
         description: 'Incluir o teste de resistência (~21 min)'
         type: boolean
@@ -27,7 +27,7 @@ env:
   API_REF: ecba1edea0998fa3be596e0c8e62e749d9ff1743
   K6_VERSION: 2.4.0
   TAXA: ${{ inputs.taxa || '50' }}
-  DEGRAUS: ${{ inputs.degraus || '50,100,200,400,800' }}
+  DEGRAUS: ${{ inputs.degraus || '100,200,400,800,1200,1600,2400' }}
   BASE_URL: http://localhost:3000
 
 jobs:
