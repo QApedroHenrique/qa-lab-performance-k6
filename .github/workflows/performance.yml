@@ -1,0 +1,200 @@
+name: Performance
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      taxa:
+        description: 'Carga esperada no pico (operações por segundo)'
+        default: '50'
+      degraus:
+        description: 'Degraus do teste de estresse (operações por segundo, separados por vírgula)'
+        default: '50,100,200,400,800'
+      resistencia:
+        description: 'Incluir o teste de resistência (~21 min)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '0 6 * * 1' # toda segunda às 03:00 (Brasília): bateria completa, com resistência
+
+permissions:
+  contents: read
+
+env:
+  # Versão exata da API testada: o resultado de performance só vale para o código que foi medido.
+  API_REPO: QApedroHenrique/qa-lab-api-pagamentos
+  API_REF: ecba1edea0998fa3be596e0c8e62e749d9ff1743
+  K6_VERSION: 2.4.0
+  TAXA: ${{ inputs.taxa || '50' }}
+  DEGRAUS: ${{ inputs.degraus || '50,100,200,400,800' }}
+  BASE_URL: http://localhost:3000
+
+jobs:
+  performance:
+    name: k6 contra a API de pagamentos
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: qa
+          POSTGRES_PASSWORD: qa
+          POSTGRES_DB: pagamentos
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U qa -d pagamentos"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgres://qa:qa@localhost:5432/pagamentos
+      PGHOST: localhost
+      PGUSER: qa
+      PGPASSWORD: qa
+      PGDATABASE: pagamentos
+
+    steps:
+      - name: Baixar os testes
+        uses: actions/checkout@v4
+
+      - name: Baixar a API (versão fixada)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.API_REPO }}
+          ref: ${{ env.API_REF }}
+          path: api
+
+      - name: Instalar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Instalar dependências da API
+        working-directory: api
+        run: npm ci --omit=dev
+
+      - name: Gerar segredos desta execução
+        # A API sobe em modo produção, que recusa os segredos padrão públicos (RN-15 da API).
+        run: |
+          for nome in JWT_SECRET API_CLIENT_SECRET PIX_WEBHOOK_SECRET; do
+            valor=$(openssl rand -hex 32)
+            echo "::add-mask::$valor"
+            echo "$nome=$valor" >> "$GITHUB_ENV"
+          done
+
+      - name: Subir a API (NODE_ENV=production)
+        working-directory: api
+        env:
+          NODE_ENV: production
+          PORT: 3000
+        run: |
+          nohup node src/server.js > ../api.log 2>&1 &
+          echo "API_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do
+            curl -sf "$BASE_URL/saude" && exit 0
+            sleep 1
+          done
+          echo "A API não subiu a tempo"; cat ../api.log; exit 1
+
+      - name: Instalar o k6
+        uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: ${{ env.K6_VERSION }}
+
+      - name: Iniciar o monitor de CPU e memória
+        run: |
+          mkdir -p relatorios
+          echo "RUNNER_DESCRICAO=GitHub Actions ubuntu-latest · $(nproc) vCPU · $(free -g | awk '/Mem/ {print $2}') GB RAM · API, Postgres e k6 na mesma máquina" >> "$GITHUB_ENV"
+          nohup bash scripts/monitorar-recursos.sh "$API_PID" "${{ job.services.postgres.id }}" > relatorios/recursos.csv 2>/dev/null &
+
+      - name: Smoke
+        id: smoke
+        run: bash scripts/rodar-teste.sh smoke
+
+      # Os testes abaixo só rodam se o smoke passou, e cada um roda mesmo que o anterior tenha
+      # violado um limite: o relatório final mostra todos.
+      - name: Carga (pico esperado)
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        run: bash scripts/rodar-teste.sh carga
+
+      - name: Idempotência sob concorrência
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        run: bash scripts/rodar-teste.sh idempotencia-concorrente
+
+      - name: Contenção (conta quente)
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        run: bash scripts/rodar-teste.sh conta-quente
+
+      - name: Pico repentino
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        run: bash scripts/rodar-teste.sh pico
+
+      - name: Resistência
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' && (github.event_name == 'schedule' || inputs.resistencia) }}
+        run: bash scripts/rodar-teste.sh resistencia
+
+      # Por último: leva a API ao limite e pode deixá-la degradada.
+      - name: Estresse (escada)
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        run: bash scripts/rodar-teste.sh estresse
+
+      - name: Conferir a integridade do dinheiro (SQL)
+        if: ${{ !cancelled() && steps.smoke.outcome == 'success' }}
+        run: |
+          command -v psql > /dev/null || sudo apt-get install -y -q postgresql-client
+          psql -v ON_ERROR_STOP=1 -f sql/invariantes.sql
+          psql -v ON_ERROR_STOP=1 -q --csv -f sql/invariantes.sql > relatorios/invariantes.csv
+          psql -v ON_ERROR_STOP=1 -q --csv -f sql/volume.sql > relatorios/volume.csv
+          violacoes=$(awk -F, 'NR > 1 { s += $NF } END { print s + 0 }' relatorios/invariantes.csv)
+          if [ "$violacoes" -ne 0 ]; then
+            echo "::error::$violacoes violação(ões) de integridade do dinheiro depois da carga"
+            exit 1
+          fi
+
+      - name: Montar o relatório
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/montar-relatorio.mjs > /dev/null
+
+      - name: Guardar relatórios e log da API
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorios-de-performance
+          path: |
+            relatorios/
+            api.log
+          retention-days: 30
+
+      - name: Preparar relatórios para o GitHub Pages
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: relatorios/
+
+  publicar-relatorios:
+    name: Publicar relatórios no GitHub Pages
+    needs: performance
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.performance.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    # Se o GitHub Pages ainda não estiver ativado no repositório, esta etapa falha
+    # sem deixar o workflow (e o badge do README) vermelho.
+    continue-on-error: true
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Publicar
+        id: deploy
+        uses: actions/deploy-pages@v4

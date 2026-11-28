@@ -1,0 +1,6 @@
+node_modules/
+relatorios/*
+!relatorios/.gitkeep
+api.log
+.env
+.claude/settings.local.json

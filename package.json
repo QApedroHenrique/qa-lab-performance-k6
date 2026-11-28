@@ -1,0 +1,20 @@
+{
+  "name": "qa-lab-performance-k6",
+  "version": "1.0.0",
+  "description": "Testes de performance com k6 da API de pagamentos fictícia do QA Lab: carga, estresse, pico, resistência, contenção e idempotência sob concorrência.",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "smoke": "k6 run testes/smoke.js",
+    "carga": "k6 run testes/carga.js",
+    "estresse": "k6 run testes/estresse.js",
+    "pico": "k6 run testes/pico.js",
+    "resistencia": "k6 run testes/resistencia.js",
+    "contencao": "k6 run testes/conta-quente.js",
+    "idempotencia": "k6 run testes/idempotencia-concorrente.js",
+    "relatorio": "node scripts/montar-relatorio.mjs"
+  },
+  "keywords": ["qa", "k6", "performance-testing", "load-testing", "slo", "postgresql", "github-actions"],
+  "author": "Pedro Henrique Barbosa dos Santos",
+  "license": "MIT"
+}
