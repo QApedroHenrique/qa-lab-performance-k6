@@ -49,10 +49,17 @@ SELECT regra, violacoes FROM (
       OR coalesce(c.quantidade, 0) <> (CASE WHEN t.status = 'ESTORNADA' THEN 1 ELSE 0 END)
 
   UNION ALL
-  -- 6. Idempotência: uma transferência por chave, nenhuma transferência sem chave
-  SELECT 6, 'transferências = chaves de idempotência concluídas',
-         abs((SELECT count(*) FROM transferencias)
-             - (SELECT count(*) FROM chaves_idempotencia WHERE status_http = 201))
+  -- 6. Idempotência: toda chave concluída aponta para uma transferência que existe, e toda transferência
+  --    criada dentro da janela de 24 h tem a sua chave (desde a API 1.2.0, chaves mais velhas expiram).
+  SELECT 6, 'transferência ↔ chave de idempotência (janela de 24 h)',
+         (SELECT count(*)
+            FROM transferencias t
+            LEFT JOIN chaves_idempotencia k ON k.corpo_resposta->>'id' = t.id::text
+           WHERE k.chave IS NULL AND t.criada_em > now() - interval '24 hours')
+       + (SELECT count(*)
+            FROM chaves_idempotencia k
+            LEFT JOIN transferencias t ON t.id::text = k.corpo_resposta->>'id'
+           WHERE k.status_http = 201 AND t.id IS NULL)
 
   UNION ALL
   SELECT 7, 'nenhuma chave de idempotência sem resposta gravada', count(*)

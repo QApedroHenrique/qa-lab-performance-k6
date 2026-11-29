@@ -35,6 +35,8 @@ export function metricasPorFase(fases) {
     limites[`http_req_duration{scenario:${fase},tipo:escrita}`] = ['max>=0'];
     limites[`http_req_failed{scenario:${fase}}`] = ['rate>=0'];
     limites[`http_reqs{scenario:${fase}}`] = ['count>=0'];
+    // 503 = a API recusando por sobrecarga (RN-17 da API, desde a 1.2.0): é proteção, não pane
+    limites[`http_reqs{scenario:${fase},status:503}`] = ['count>=0'];
     limites[`iterations{scenario:${fase}}`] = ['count>=0'];
     limites[`dropped_iterations{scenario:${fase}}`] = ['count>=0'];
   }

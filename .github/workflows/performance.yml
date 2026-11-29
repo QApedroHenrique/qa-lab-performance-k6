@@ -24,7 +24,7 @@ permissions:
 env:
   # Versão exata da API testada: o resultado de performance só vale para o código que foi medido.
   API_REPO: QApedroHenrique/qa-lab-api-pagamentos
-  API_REF: ecba1edea0998fa3be596e0c8e62e749d9ff1743
+  API_REF: 8045c4af60ad7e64308d57ea5cc842cf7b79e955 # 1.2.0: ajustes dos achados A-1, A-2 e A-3
   K6_VERSION: 2.4.0
   TAXA: ${{ inputs.taxa || '50' }}
   DEGRAUS: ${{ inputs.degraus || '100,200,400,800,1200,1600,2400' }}

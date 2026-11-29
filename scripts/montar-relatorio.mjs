@@ -66,6 +66,10 @@ function analisarFase(r, fase) {
   const iteracoes = metrica(r, `iterations{scenario:${fase.nome}}`)?.count || 0;
   const descartadas = metrica(r, `dropped_iterations{scenario:${fase.nome}}`)?.count || 0;
   const erros = metrica(r, `http_req_failed{scenario:${fase.nome}}`)?.rate;
+  const requisicoes = metrica(r, `http_reqs{scenario:${fase.nome}}`)?.count || 0;
+  // A API recusa com 503 quando está no limite (RN-17): separado das demais falhas, que seriam pane
+  const recusadas = metrica(r, `http_reqs{scenario:${fase.nome},status:503}`)?.count || 0;
+  const outrosErros = requisicoes && erros !== undefined ? Math.max(0, erros * requisicoes - recusadas) / requisicoes : erros;
   const f = {
     nome: fase.nome,
     taxaAlvo: fase.taxa,
@@ -75,6 +79,9 @@ function analisarFase(r, fase) {
     escritaP95: p('escrita', 'p(95)'),
     escritaP99: p('escrita', 'p(99)'),
     erros,
+    outrosErros,
+    recusadas,
+    taxaRecusa: requisicoes ? recusadas / requisicoes : 0,
     descartadas,
   };
   const dentro = (valor, limite, quantidade) => quantidade === 0 || (valor !== undefined && valor < limite);
@@ -181,11 +188,12 @@ for (const t of ['estresse', 'pico', 'resistencia', 'conta-quente']) {
     ms(f.leituraP95),
     ms(f.escritaP95),
     ms(f.escritaP99),
-    pct(f.erros),
+    pct(f.taxaRecusa),
+    pct(f.outrosErros),
     num(f.descartadas),
     marca(f.dentroDoSlo),
   ]);
-  const blocos = [tabela(['Fase', 'Taxa alvo', 'Obtida', 'Leitura p95', 'Escrita p95', 'Escrita p99', 'Erros', 'Descartadas', 'No SLO'], linhas)];
+  const blocos = [tabela(['Fase', 'Taxa alvo', 'Obtida', 'Leitura p95', 'Escrita p95', 'Escrita p99', 'Recusadas (503)', 'Outros erros', 'Descartadas', 'No SLO'], linhas)];
 
   if (t === 'estresse') {
     const dentro = fases.filter((f) => f.dentroDoSlo);
@@ -195,7 +203,7 @@ for (const t of ['estresse', 'pico', 'resistencia', 'conta-quente']) {
       dentro.length === fases.length
         ? `**Todos os degraus ficaram dentro do SLO: a capacidade é maior que ${capacidade} operações/s** (aumente DEGRAUS para achar o limite).`
         : `**Maior degrau dentro do SLO: ${capacidade} operações/s.**`;
-    blocos.unshift({ texto: `${conclusao} "Descartadas" são operações que o k6 não conseguiu iniciar porque todas as anteriores ainda esperavam resposta: sinal de saturação.` });
+    blocos.unshift({ texto: `${conclusao} "Recusadas (503)" são a API se protegendo: no limite, ela responde na hora \`SERVICO_SOBRECARREGADO\` em vez de enfileirar. "Outros erros" seriam pane. "Descartadas" são operações que o k6 não conseguiu iniciar porque todas as anteriores ainda esperavam resposta: sinal de fila.` });
   }
   if (t === 'pico') {
     const [antes, , depois] = fases;
