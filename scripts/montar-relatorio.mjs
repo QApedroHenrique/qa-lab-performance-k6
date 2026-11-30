@@ -38,7 +38,10 @@ const linhaDoTempo = existsSync(`${PASTA}/linha-do-tempo.csv`)
       return { teste, inicio: Number(inicio), fim: Number(fim), codigo: Number(codigo) };
     })
   : [];
-const recursos = lerCsv('recursos.csv').map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Number(v)])));
+// Coluna vazia (ex.: kernel sem /proc/pressure) vira NaN, não 0: "sem dado" não é "zero"
+const recursos = lerCsv('recursos.csv').map((r) =>
+  Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v === '' || v === undefined ? NaN : Number(v)])),
+);
 const invariantes = lerCsv('invariantes.csv');
 const volume = lerCsv('volume.csv');
 
@@ -98,7 +101,7 @@ function recursosDoTeste(teste) {
   if (!janela) return null;
   const amostras = recursos.filter((a) => a.momento >= janela.inicio && a.momento <= janela.fim);
   if (!amostras.length) return null;
-  const col = (c) => amostras.map((a) => a[c]).filter((v) => !Number.isNaN(v));
+  const col = (c) => amostras.map((a) => a[c]).filter((v) => Number.isFinite(v));
   return {
     apiCpuMedia: media(col('api_cpu_pct')),
     apiCpuMax: Math.max(...col('api_cpu_pct')),
@@ -107,6 +110,8 @@ function recursosDoTeste(teste) {
     apiMemFim: col('api_memoria_mb').at(-1),
     pgCpuMedia: media(col('postgres_cpu_pct')),
     pgCpuMax: Math.max(...col('postgres_cpu_pct')),
+    discoEsperaMax: col('disco_espera_pct').length ? Math.max(...col('disco_espera_pct')) : undefined,
+    discoPressaoMax: col('disco_pressao_pct').length ? Math.max(...col('disco_pressao_pct')) : undefined,
   };
 }
 
@@ -255,12 +260,14 @@ const linhasRecursos = ORDEM.map((t) => [t, recursosDoTeste(t)]).filter(([, r]) 
   `${r.apiCpuMedia.toFixed(0)}% / ${r.apiCpuMax.toFixed(0)}%`,
   `${r.apiMemInicio.toFixed(0)} → ${r.apiMemMax.toFixed(0)} → ${r.apiMemFim.toFixed(0)} MB`,
   `${r.pgCpuMedia.toFixed(0)}% / ${r.pgCpuMax.toFixed(0)}%`,
+  r.discoEsperaMax === undefined ? '—' : `${dec(r.discoEsperaMax, 1)}%`,
+  r.discoPressaoMax === undefined ? '—' : `${dec(r.discoPressaoMax, 1)}%`,
 ]);
 if (linhasRecursos.length) {
   secao(
     'Uso de recursos durante cada teste',
-    { texto: 'CPU como média / máximo das amostras de 5 s. 100% = um núcleo inteiro (a API Node usa um só thread). Memória da API: início → máximo → fim.' },
-    tabela(['Teste', 'CPU da API', 'Memória da API', 'CPU do Postgres'], linhasRecursos),
+    { texto: 'CPU como média / máximo das amostras de 5 s. 100% = um núcleo inteiro (a API Node usa um só thread). Memória da API: início → máximo → fim. Disco: pior amostra do % de CPU parado esperando disco (iowait) e do % de tempo com tarefa esperando I/O (pressão do kernel); valores altos indicam COMMIT esperando o disco.' },
+    tabela(['Teste', 'CPU da API', 'Memória da API', 'CPU do Postgres', 'Espera por disco (máx)', 'Pressão de I/O (máx)'], linhasRecursos),
   );
 }
 
