@@ -7,6 +7,7 @@
 | **API** | qa-lab-api-pagamentos @ `ecba1ed`, `NODE_ENV=production` |
 | **Máquina** | GitHub Actions `ubuntu-latest`: 4 vCPU, 15 GB, com API, Postgres e k6 na mesma máquina |
 | **Plano** | [plano-de-performance.md](plano-de-performance.md) (SLOs e hipóteses registrados antes desta execução) |
+| **Atualização (2026-11-30)** | API 1.2.0 medida em 3 execuções ([5](https://github.com/QApedroHenrique/qa-lab-performance-k6/actions/runs/46211233513), [6](https://github.com/QApedroHenrique/qa-lab-performance-k6/actions/runs/46467326047) e [7](https://github.com/QApedroHenrique/qa-lab-performance-k6/actions/runs/46488244172)): ver a [seção 7](#7-depois-da-análise-api-120-e-a-hipótese-do-disco) |
 
 ---
 
@@ -106,7 +107,7 @@ Isso inclui o degrau de 2.400/s, em que a API estava saturada: **lenta, mas cert
 | H2 | Transferências da mesma conta ficam bem mais lentas | 🟡 **Parcial** | A 200/s: p95 1,25×, mas p99 2,9×. A 30/s (execução #1): nenhuma diferença (0,92×). O custo existe, mas só aparece na cauda e com taxa alta |
 | H3 | Transferências cruzadas não causam deadlock | ✅ **Confirmada** | 12.000 transferências cruzadas a 200/s, 0 erro (e 1.800 a 30/s na execução #1) |
 | H4 | Cópias simultâneas criam uma única transferência | ✅ **Confirmada** | 200 × 10 cópias, 0 duplicada, débito exato; auditoria SQL confirma 1 transferência por chave |
-| H5 | O crescimento das tabelas não degrada a API em ~20 min | ⏳ **Ainda não medida** | O teste de resistência roda toda segunda-feira ou sob demanda; esta análise será atualizada com ele |
+| H5 | O crescimento das tabelas não degrada a API em ~20 min | ✅ **Confirmada** (1 execução) | Execução [7](https://github.com/QApedroHenrique/qa-lab-performance-k6/actions/runs/46488244172): 21 min a 50 op/s, escrita p95 da janela final ÷ inicial = 1,11× (2,7 → 3,0 ms), 0 erro, memória da API estável (106 → 107 MB). Uma execução só: vale repetir no agendamento semanal |
 
 ---
 
@@ -157,3 +158,39 @@ lock quase não era disputado (30/s × ~4 ms = a conta ocupada ~12% do tempo).
 A correção foi aumentar o teste, não afrouxar a conclusão: a escada foi até 2.400/s e a contenção foi para
 200/s. Os SLOs não mudaram. Um teste de estresse que termina "tudo verde" não achou o limite, só mostrou que o
 limite está mais acima.
+
+## 7. Depois da análise: API 1.2.0 e a hipótese do disco
+A recomendação do A-1 virou a **API 1.2.0** (`8045c4a`): no limite, ela recusa na hora com **503
+`SERVICO_SOBRECARREGADO`** em vez de enfileirar. O mesmo código foi medido 3 vezes:
+
+| | [Execução 5](https://github.com/QApedroHenrique/qa-lab-performance-k6/actions/runs/46211233513) | [Execução 6](https://github.com/QApedroHenrique/qa-lab-performance-k6/actions/runs/46467326047) | [Execução 7](https://github.com/QApedroHenrique/qa-lab-performance-k6/actions/runs/46488244172) |
+|---|---|---|---|
+| Maior degrau dentro do SLO | 800/s | 1.200/s | 1.600/s |
+| Degrau 1.200/s: leitura · escrita p95 · escrita p99 | 128 · 165 · 363 ms (❌, 3,1% recusadas) | 90 · 98 · 121 ms ✅ | 2,9 · 5,9 · 62 ms ✅ |
+| Degrau 2.400/s: leitura p95 · recusadas (503) | 249 ms · 47,3% | 337 ms · 62,2% (868 descartadas) | 185 ms · 28,8% |
+| CPU da API no estresse (média / máx.) | 58% / 118% | 70% / 118% | 59% / 119% |
+| CPU do Postgres no estresse (média / máx.) | 45% / 101% | 54% / 146% | 41% / 90% |
+| Espera por disco no estresse (máx.) | não medida | **1,7%** | **0,2%** |
+| Memória da API no estresse (máx.) | 170 MB | 178 MB | 169 MB (era **409 MB** na versão anterior, execução 2) |
+
+**A-1 resolvido.** Na versão anterior, a 2.400/s, a leitura p95 chegava a 5.912 ms e o k6 descartava 40.731
+operações. Na 1.2.0, a API recusa parte das requisições (que o cliente pode repetir depois), responde o resto em
+algumas centenas de milissegundos (leitura p95 de 185 a 337 ms, contra 5.912 ms), sem outro erro, e a memória
+para em ~170 MB.
+
+**A hipótese do disco foi refutada.** Na execução 5, todas as escritas ficaram mais lentas na cauda, inclusive o
+webhook PIX, que não mudou. A suspeita era o COMMIT esperando o disco do runner. O monitor passou a medir o iowait
+da máquina e a pressão de I/O do kernel, e no estresse a espera por disco não passou de **1,7%** (execução 6) e
+**0,2%** (execução 7). Enquanto isso, a CPU da API ficou em ~118% e a do Postgres chegou a 146%. Não foi o disco.
+
+**O que essa variação ensina.** O mesmo código deu 800, 1.200 e 1.600 op/s dentro do SLO. A CPU da API chegou ao
+mesmo teto (~118%) nas três, mas o ponto em que a latência dispara mudou. A explicação mais provável é a variação
+do próprio runner compartilhado do GitHub (CPU disputada com outras máquinas virtuais), que este monitor não
+consegue separar. Por isso:
+- **A capacidade vale como faixa, não como número.** Entre 800 e 1.600 op/s dentro do SLO, ainda de 16 a 32 vezes
+  a carga esperada. Para planejar, vale o pior caso: **800 op/s**.
+- **Uma execução não basta para comparar versões.** A queda da execução 5 parecia uma regressão da 1.2.0, e a
+  execução 7 do mesmo código foi a melhor das três. Comparação de capacidade entre versões precisa de várias
+  repetições, ou de máquina dedicada.
+- **O gargalo continua sendo CPU** (H1). O próximo passo de capacidade é o mesmo do A-1: mais de um processo Node.
+
